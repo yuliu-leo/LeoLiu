@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows Hello Authentication Failure Analysis Dashboard</title>
+    <script>
+        (() => {
+            const param = new URLSearchParams(window.location.search).get("scoutTheme");
+            const theme =
+                param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+            document.documentElement.setAttribute("data-theme", theme);
+        })();
+    </script>
+    <style>
+        :root {
+            color-scheme: light;
+            --cp-bg: #f7f4ef;
+            --cp-bg-elevated: #fcfbf8;
+            --cp-surface: #ffffff;
+            --cp-surface-soft: #f5f5f5;
+            --cp-border: #dedede;
+            --cp-border-strong: #919191;
+            --cp-text: #242424;
+            --cp-text-muted: #5c5c5c;
+            --cp-text-soft: #6f6f6f;
+            --cp-accent: #b11f4b;
+            --cp-accent-hover: #9a1a41;
+            --cp-accent-soft: rgba(177, 31, 75, 0.08);
+            --cp-accent-fg: #ffffff;
+            --cp-success: #16a34a;
+            --cp-danger: #dc2626;
+            --cp-warning: #f59e0b;
+            --cp-link: #0078d4;
+            --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
+            --cp-overlay: rgba(255, 255, 255, 0.8);
+            --cp-panel: rgba(255, 255, 255, 0.86);
+            --cp-panel-strong: rgba(255, 255, 255, 0.96);
+            --cp-sheen: rgba(255, 255, 255, 0.55);
+            --cp-highlight: rgba(177, 31, 75, 0.12);
+        }
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --cp-bg: #3d3b3a;
+            --cp-bg-elevated: #343231;
+            --cp-surface: #292929;
+            --cp-surface-soft: #2e2e2e;
+            --cp-border: #474747;
+            --cp-border-strong: #5f5f5f;
+            --cp-text: #dedede;
+            --cp-text-muted: #919191;
+            --cp-text-soft: #b0b0b0;
+            --cp-accent: #fd8ea1;
+            --cp-accent-hover: #fb7b91;
+            --cp-accent-soft: rgba(253, 142, 161, 0.14);
+            --cp-accent-fg: #1a1a1a;
+            --cp-success: #4ade80;
+            --cp-danger: #f87171;
+            --cp-warning: #fbbf24;
+            --cp-link: #4da6ff;
+            --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+            --cp-overlay: rgba(41, 41, 41, 0.88);
+            --cp-panel: rgba(41, 41, 41, 0.72);
+            --cp-panel-strong: rgba(41, 41, 41, 0.96);
+            --cp-sheen: rgba(255, 255, 255, 0.04);
+            --cp-highlight: rgba(253, 142, 161, 0.12);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+        }
+
+        body {
+            font-family: "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--cp-bg);
+            color: var(--cp-text);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        header {
+            margin-bottom: 32px;
+            border-bottom: 1px solid var(--cp-border);
+            padding-bottom: 24px;
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--cp-text);
+        }
+
+        .header-subtitle {
+            color: var(--cp-text-muted);
+            font-size: 14px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-top: 24px;
+        }
+
+        .metric-card {
+            background: var(--cp-surface);
+            border: 1px solid var(--cp-border);
+            border-radius: 0.625rem;
+            padding: 16px;
+            text-align: center;
+        }
+
+        .metric-value {
+            font-size: 32px;
+            font-weight: 700;
+            color: var(--cp-accent);
+            margin-bottom: 4px;
+        }
+
+        .metric-label {
+            font-size: 12px;
+            color: var(--cp-text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 24px;
+            margin-bottom: 32px;
+        }
+
+        .card {
+            background: var(--cp-surface);
+            border: 1px solid var(--cp-border);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 0 2px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.14);
+        }
+
+        .card h2 {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--cp-text);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .icon {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            font-size: 20px;
+        }
+
+        .issue-item {
+            margin-bottom: 16px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--cp-surface-soft);
+        }
+
+        .issue-item:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+
+        .issue-header {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            margin-bottom: 8px;
+        }
+
+        .severity-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 0.625rem;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .severity-critical {
+            background: rgba(220, 38, 38, 0.15);
+            color: var(--cp-danger);
+        }
+
+        .severity-high {
+            background: rgba(245, 158, 11, 0.15);
+            color: var(--cp-warning);
+        }
+
+        .severity-medium {
+            background: var(--cp-accent-soft);
+            color: var(--cp-accent);
+        }
+
+        .issue-title {
+            font-weight: 600;
+            color: var(--cp-text);
+            margin-bottom: 4px;
+        }
+
+        .issue-desc {
+            font-size: 13px;
+            color: var(--cp-text-muted);
+            line-height: 1.5;
+        }
+
+        .action-list {
+            list-style: none;
+        }
+
+        .action-item {
+            margin-bottom: 12px;
+            padding-left: 24px;
+            position: relative;
+            font-size: 13px;
+            color: var(--cp-text-soft);
+        }
+
+        .action-item:before {
+            content: "▪";
+            position: absolute;
+            left: 8px;
+            color: var(--cp-accent);
+        }
+
+        .timeline {
+            position: relative;
+            padding: 0;
+        }
+
+        .timeline-item {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 16px;
+            position: relative;
+        }
+
+        .timeline-item:not(:last-child)::before {
+            content: "";
+            position: absolute;
+            left: 15px;
+            top: 40px;
+            width: 2px;
+            height: calc(100% + 8px);
+            background: var(--cp-border);
+        }
+
+        .timeline-dot {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--cp-accent-soft);
+            border: 2px solid var(--cp-accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            position: relative;
+            z-index: 1;
+        }
+
+        .timeline-dot::after {
+            content: "";
+            width: 8px;
+            height: 8px;
+            background: var(--cp-accent);
+            border-radius: 50%;
+        }
+
+        .timeline-content {
+            flex: 1;
+        }
+
+        .timeline-date {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--cp-accent);
+            margin-bottom: 2px;
+        }
+
+        .timeline-desc {
+            font-size: 13px;
+            color: var(--cp-text-soft);
+        }
+
+        .priority-section {
+            margin-bottom: 24px;
+        }
+
+        .priority-label {
+            display: inline-block;
+            padding: 4px 12px;
+            background: var(--cp-accent-soft);
+            color: var(--cp-accent);
+            border-radius: 0.625rem;
+            font-size: 11px;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .status-section {
+            background: var(--cp-surface-soft);
+            border-left: 4px solid var(--cp-accent);
+            padding: 16px;
+            border-radius: 0.625rem;
+            margin-top: 16px;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            font-size: 13px;
+        }
+
+        .status-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .status-pending {
+            background: var(--cp-warning);
+        }
+
+        .status-blocked {
+            background: var(--cp-danger);
+        }
+
+        .status-ready {
+            background: var(--cp-success);
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        .evidence-box {
+            background: var(--cp-surface-soft);
+            border: 1px solid var(--cp-border);
+            border-radius: 0.625rem;
+            padding: 12px;
+            margin-top: 12px;
+            font-family: Consolas, "Courier New", Courier, monospace;
+            font-size: 12px;
+            color: var(--cp-text-muted);
+            overflow-x: auto;
+            line-height: 1.4;
+        }
+
+        .error-code {
+            color: var(--cp-danger);
+            font-weight: 600;
+        }
+
+        .success-text {
+            color: var(--cp-success);
+        }
+
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+
+            h1 {
+                font-size: 22px;
+            }
+
+            .metrics-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔐 Windows Hello Authentication Failure Analysis</h1>
+            <p class="header-subtitle">Surface Laptop 7 (ASIC) – Intermittent Authentication Failures | Analysis Date: 29 June 2026</p>
+            
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <div class="metric-value">5</div>
+                    <div class="metric-label">Affected Devices</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value">8</div>
+                    <div class="metric-label">Critical Issues</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value">Jun 18-26</div>
+                    <div class="metric-label">Issue Timeline</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value">HIGH</div>
+                    <div class="metric-label">Priority Level</div>
+                </div>
+            </div>
+        </header>
+
+        <div class="dashboard-grid">
+            <!-- Root Causes -->
+            <div class="card">
+                <h2><span class="icon">⚠️</span> Root Causes</h2>
+                <div class="issue-item">
+                    <div class="issue-header">
+                        <div class="severity-badge severity-critical">Critical</div>
+                        <div>
+                            <div class="issue-title">NGC Credential Store Permission Corruption</div>
+                            <div class="issue-desc">LocalService account cannot access C:\windows\serviceProfiles\LocalService\AppData\Local\Microsoft\Ngc – blocks all Windows Hello authentication</div>
+                            <div class="evidence-box">Access Denied: C:\windows\serviceProfiles\LocalService\AppData\Local\Microsoft\Ngc</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="issue-item">
+                    <div class="issue-header">
+                        <div class="severity-badge severity-critical">Critical</div>
+                        <div>
+                            <div class="issue-title">Account Restriction Status Code</div>
+                            <div class="issue-desc">Error <span class="error-code">0xC000006D + 0xC0000380</span> indicates account lockout, expiration, or logon hour restrictions in Active Directory</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="issue-item">
+                    <div class="issue-header">
+                        <div class="severity-badge severity-high">High</div>
+                        <div>
+                            <div class="issue-title">System Instability & Unclean Shutdown</div>
+                            <div class="issue-desc">Kernel Power event on June 15 preceded authentication failures on June 18 – credential store corruption during power loss</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Critical Findings -->
+            <div class="card">
+                <h2><span class="icon">🔍</span> Critical Findings</h2>
+                <div class="issue-item">
+                    <div class="severity-badge severity-critical">1</div>
+                    <span style="font-weight: 600;">PIN Authentication Disabled</span>
+                    <div class="issue-desc" style="margin-top: 4px;">PIULogonProvider GUID disabled via Group Policy – no PIN fallback available</div>
+                </div>
+                <div class="issue-item">
+                    <div class="severity-badge severity-critical">2</div>
+                    <span style="font-weight: 600;">Face Recognition Failures</span>
+                    <div class="issue-desc" style="margin-top: 4px;">Event ID 7060 failures – permissions + credential store access blocks face auth</div>
+                </div>
+                <div class="issue-item">
+                    <div class="severity-badge severity-high">3</div>
+                    <span style="font-weight: 600;">RPC Auth Policy Hardening</span>
+                    <div class="issue-desc" style="margin-top: 4px;">EnableAuthEpResolution + RestrictRemoteClients blocking credential provider communication with LSA</div>
+                </div>
+                <div class="issue-item">
+                    <div class="severity-badge severity-high">4</div>
+                    <span style="font-weight: 600;">DISM Initialization Failures</span>
+                    <div class="issue-desc" style="margin-top: 4px;">Error <span class="error-code">0x80004005</span> (E_FAIL) – Windows servicing component corruption</div>
+                </div>
+            </div>
+
+            <!-- Timeline of Escalation -->
+            <div class="card">
+                <h2><span class="icon">📅</span> Timeline of Events</h2>
+                <div class="timeline">
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div class="timeline-date">15 June 2026</div>
+                            <div class="timeline-desc">Kernel Power event – unclean system shutdown detected</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div class="timeline-date">18 June 2026</div>
+                            <div class="timeline-desc">First Windows Hello authentication failures begin (Event ID 7001)</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div class="timeline-date">20-25 June 2026</div>
+                            <div class="timeline-desc">Intermittent failures continue – users report reboot restores access temporarily</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div class="timeline-date">26 June 2026 (1:41-1:43 PM)</div>
+                            <div class="timeline-desc">Escalation: Multiple authentication errors, TSS diagnostic logs captured</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recommended Actions -->
+            <div class="card full-width">
+                <h2><span class="icon">✅</span> Remediation Steps (Prioritized)</h2>
+                
+                <div class="priority-section">
+                    <span class="priority-label">Priority 1: IMMEDIATE (Execute First)</span>
+                    <ul class="action-list">
+                        <li class="action-item"><strong>1.1 Repair NGC Folder Permissions</strong> – Reset C:\windows\serviceProfiles\LocalService\AppData\Local\Microsoft\Ngc permissions to LocalService ownership</li>
+                        <li class="action-item"><strong>1.2 Temporarily Disable Strict RPC Policies</strong> – Set EnableAuthEpResolution & RestrictRemoteClients to 0 (requires GPO team coordination)</li>
+                        <li class="action-item"><strong>1.3 Verify AD Account Status</strong> – Check for lockouts, password expiration, logon hour restrictions for affected user account</li>
+                        <li class="action-item"><strong>1.4 Check Credential Cache in Registry</strong> – Verify HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters CacheLogonTokensWithDC is 1</li>
+                    </ul>
+
+                    <div class="status-section">
+                        <div class="status-item">
+                            <div class="status-indicator status-blocked"></div>
+                            <strong>BLOCKED:</strong> Cannot proceed without fixing NGC permissions first
+                        </div>
+                        <div class="status-item">
+                            <div class="status-indicator status-pending"></div>
+                            <strong>PENDING:</strong> Requires domain admin & GPO team coordination
+                        </div>
+                        <div class="status-item">
+                            <div class="status-indicator status-ready"></div>
+                            <strong>READY:</strong> Can test on single device (SL8ZFRGAKAE3NGB) before rollout
+                        </div>
+                    </div>
+                </div>
+
+                <div class="priority-section">
+                    <span class="priority-label">Priority 2: SHORT-TERM (24-48 hours)</span>
+                    <ul class="action-list">
+                        <li class="action-item">Apply pending Windows updates via Windows Update or WSUS</li>
+                        <li class="action-item">Verify DISM component store integrity: <code>DISM /Online /Cleanup-Image /AnalyzeComponentStore</code></li>
+                        <li class="action-item">Inspect system event logs for additional unclean shutdowns or critical errors</li>
+                        <li class="action-item">Enable NGC debug logging for troubleshooting future issues</li>
+                    </ul>
+                </div>
+
+                <div class="priority-section">
+                    <span class="priority-label">Priority 3: LONG-TERM (Prevention)</span>
+                    <ul class="action-list">
+                        <li class="action-item">Review RPC hardening policy necessity – coordinate with security team for alternatives</li>
+                        <li class="action-item">Implement power management controls to prevent unclean shutdowns (disable Fast Startup if causing issues)</li>
+                        <li class="action-item">Configure automatic NGC permission validation scripts in GPO</li>
+                        <li class="action-item">Establish monitoring for Event ID 7001 and 7060 across Surface fleet</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Evidence & Error Codes -->
+            <div class="card">
+                <h2><span class="icon">🔬</span> Key Evidence & Error Codes</h2>
+                <div class="issue-item">
+                    <div style="font-weight: 600; margin-bottom: 8px;">Windows Hello Event Log Errors</div>
+                    <div class="evidence-box">
+Event ID: 7001 (NGC Credential Validation Failure)<br>
+Event ID: 7060 (Face Recognition Failure)<br>
+Status Code: <span class="error-code">0xC000006D</span> (STATUS_LOGON_FAILURE)<br>
+Substatus: <span class="error-code">0xC0000380</span> (STATUS_ACCOUNT_RESTRICTION)<br>
+Occurrence: 18-26 June 2026, escalating
+                    </div>
+                </div>
+                <div class="issue-item">
+                    <div style="font-weight: 600; margin-bottom: 8px;">NGC Permission Error</div>
+                    <div class="evidence-box">
+icacls "C:\windows\serviceProfiles\LocalService\AppData\Local\Microsoft\Ngc"<br>
+Result: <span class="error-code">Access is denied</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Next Steps -->
+            <div class="card">
+                <h2><span class="icon">→</span> Immediate Next Steps</h2>
+                <ol class="action-list" style="list-style-position: inside; margin-left: -24px; padding-left: 24px;">
+                    <li class="action-item" style="padding-left: 0;"><strong>Create full device backup</strong> before making any changes (System Image backup recommended)</li>
+                    <li class="action-item" style="padding-left: 0;"><strong>Execute Priority 1.1</strong> on test device SL8ZFRGAKAE3NGB – repair NGC permissions</li>
+                    <li class="action-item" style="padding-left: 0;"><strong>Test Windows Hello authentication</strong> immediately after each fix</li>
+                    <li class="action-item" style="padding-left: 0;"><strong>Monitor for 24 hours</strong> before rolling out to remaining 4 devices</li>
+                    <li class="action-item" style="padding-left: 0;"><strong>Escalate to Microsoft Support</strong> if Priority 1 fixes don't resolve the issue – provide ngcplug.log</li>
+                </ol>
+
+                <div class="status-section" style="margin-top: 16px;">
+                    <div style="font-weight: 600; margin-bottom: 12px;">Escalation Path if Needed:</div>
+                    <div style="font-size: 13px; color: var(--cp-text-muted);">
+                        Windows Support Team → Provide full TSS logs, ngcplug.log, registry dumps, and detailed remediation attempts → May require deeper kernel-level investigation or biometric driver updates
+                    </div>
+                </div>
+            </div>
+
+            <!-- Validation Procedures -->
+            <div class="card">
+                <h2><span class="icon">✔️</span> Validation Procedures</h2>
+                <div style="font-size: 13px; color: var(--cp-text-soft); line-height: 1.6;">
+                    <p style="margin-bottom: 12px;"><strong>After applying fixes:</strong></p>
+                    <div class="action-list">
+                        <div class="action-item">Test Windows Hello Face Sign-in (swipe face to unlock)</div>
+                        <div class="action-item">Test Windows Hello PIN entry (if policy allows)</div>
+                        <div class="action-item">Verify user can unlock device 10+ times without failure</div>
+                        <div class="action-item">Check Event Viewer for any new 7001/7060 errors</div>
+                        <div class="action-item">Monitor System/Application logs for crashes or warnings</div>
+                        <div class="action-item">Test after cold boot and sleep/wake cycles</div>
+                        <div class="action-item">Verify credential provider initializes on logon screen</div>
+                    </div>
+                </div>
+                <div style="margin-top: 16px; padding: 12px; background: var(--cp-accent-soft); border-radius: 0.625rem; font-size: 13px; color: var(--cp-text);">
+                    <strong>Success Indicator:</strong> No Event ID 7001/7060 errors for 24+ hours, users can authenticate consistently
+                </div>
+            </div>
+
+            <!-- Summary & Coordination -->
+            <div class="card full-width">
+                <h2><span class="icon">📋</span> Coordination Requirements</h2>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 12px;">
+                    <div style="background: var(--cp-surface-soft); padding: 12px; border-radius: 0.625rem;">
+                        <div style="font-weight: 600; margin-bottom: 8px; color: var(--cp-accent);">🔒 Active Directory Team</div>
+                        <div style="font-size: 13px; color: var(--cp-text-muted);">Verify user account (Sep.Mahdavi) status: lockouts, expiration, logon hours, group memberships</div>
+                    </div>
+                    <div style="background: var(--cp-surface-soft); padding: 12px; border-radius: 0.625rem;">
+                        <div style="font-weight: 600; margin-bottom: 8px; color: var(--cp-accent);">📋 Group Policy Team</div>
+                        <div style="font-size: 13px; color: var(--cp-text-muted);">Review RPC hardening policies (EnableAuthEpResolution, RestrictRemoteClients) – coordinate temporary exemption or alternative</div>
+                    </div>
+                    <div style="background: var(--cp-surface-soft); padding: 12px; border-radius: 0.625rem;">
+                        <div style="font-weight: 600; margin-bottom: 8px; color: var(--cp-accent);">🔧 Windows Support</div>
+                        <div style="font-size: 13px; color: var(--cp-text-muted);">Ready to escalate if Priority 1 remediation doesn't resolve – may require driver/firmware updates</div>
+                    </div>
+                    <div style="background: var(--cp-surface-soft); padding: 12px; border-radius: 0.625rem;">
+                        <div style="font-weight: 600; margin-bottom: 8px; color: var(--cp-accent);">🖥️ Device Management Team</div>
+                        <div style="font-size: 13px; color: var(--cp-text-muted);">Deploy remediation scripts to affected Surface Laptop 7 fleet after validation on test device</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer style="text-align: center; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--cp-border); color: var(--cp-text-muted); font-size: 12px;">
+            <p>📁 Full Analysis Report: <strong>C:\Users\yuliu7\Windows_Hello_Authentication_Analysis.md</strong></p>
+            <p style="margin-top: 8px;">Dashboard Generated: 29 June 2026 | Data Source: TSS Diagnostic Logs (26 June 2026)</p>
+        </footer>
+    </div>
+</body>
+</html>
